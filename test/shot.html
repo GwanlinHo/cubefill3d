@@ -14,6 +14,7 @@ const h = Number(q.get('h') || 680);
 const fill = Number(q.get('fill') || 0); // 要先放上幾塊積木
 const menuOnly = q.get('menu') === '1';
 const theme = q.get('theme');   // warm | dark，未指定則沿用已儲存的設定
+const clean = q.get('clean') === '1'; // 隱藏浮動按鈕，供擷取宣傳/首頁用圖
 
 const f = document.getElementById('f');
 f.style.width = w + 'px';
@@ -44,6 +45,8 @@ f.addEventListener('load', async () => {
             api.state.view.setGhost(next.cells, true);
         }
     }
+    // 注意要用 inline display，元素自身的 display:flex 會蓋過 [hidden] 的 UA 樣式
+    if (clean) doc.querySelectorAll('.floating-controls').forEach((el) => { el.style.display = 'none'; });
     await sleep(700);
     document.title = 'shot ready';
 });

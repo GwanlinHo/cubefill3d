@@ -90,12 +90,20 @@ body {
     letter-spacing: 2px;
 }
 
-.title-3d { color: var(--accent); }
-
 .subtitle {
     color: var(--muted);
-    margin: 0 0 28px;
+    margin: 0 0 18px;
     font-size: 15px;
+}
+
+.menu-shot {
+    display: block;
+    width: 100%;
+    max-width: 420px;
+    height: auto;
+    margin: 0 auto 22px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
 }
 
 .difficulty-list {
