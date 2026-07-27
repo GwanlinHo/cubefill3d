@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="96" fill="#10141b"/>
+  <g transform="translate(256 300)">
+    <!-- 下層立方 -->
+    <g>
+      <polygon points="0,0 -110,-55 0,-110 110,-55" fill="#3d7fd6"/>
+      <polygon points="-110,-55 -110,35 0,90 0,0" fill="#2a5da0"/>
+      <polygon points="110,-55 110,35 0,90 0,0" fill="#346cbd"/>
+    </g>
+    <!-- 上層立方（偏移，表現兩層堆疊） -->
+    <g transform="translate(0 -118)">
+      <polygon points="0,0 -110,-55 0,-110 110,-55" fill="#e8a33d"/>
+      <polygon points="-110,-55 -110,35 0,90 0,0" fill="#b57a22"/>
+      <polygon points="110,-55 110,35 0,90 0,0" fill="#d1902f"/>
+    </g>
+  </g>
+</svg>

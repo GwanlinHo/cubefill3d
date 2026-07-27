@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<title>cubefill3d 端到端測試</title>
+<style>
+    body { font-family: monospace; background: #14171c; color: #e6e8ea; margin: 0; padding: 12px; }
+    #frame { width: 900px; height: 680px; border: 1px solid #333; }
+    .pass { color: #6ddf9c; } .fail { color: #ff7b6b; font-weight: bold; }
+    #summary { font-size: 17px; margin: 8px 0; }
+</style>
+</head>
+<body>
+<div id="summary">執行中...</div>
+<pre id="results"></pre>
+<iframe id="frame" src="../index.html"></iframe>
+
+<script type="module">
+const out = [];
+let passed = 0, failed = 0;
+const consoleErrors = [];
+
+function check(name, cond, detail) {
+    if (cond) { passed++; out.push('[O] ' + name); }
+    else { failed++; out.push('[X] ' + name + (detail ? ' -- ' + detail : '')); }
+}
+function section(t) { out.push(''); out.push('=== ' + t + ' ==='); }
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+function finish() {
+    const summary = failed === 0
+        ? 'E2E_RESULT PASS ' + passed + '/' + (passed + failed)
+        : 'E2E_RESULT FAIL ' + failed + ' 項失敗 (通過 ' + passed + ')';
+    document.getElementById('summary').textContent = summary;
+    document.getElementById('summary').className = failed === 0 ? 'pass' : 'fail';
+    document.getElementById('results').textContent = out.join('\n');
+    document.title = summary;
+}
+
+const frame = document.getElementById('frame');
+
+async function waitFor(fn, timeout = 20000) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < timeout) {
+        try { if (fn()) return true; } catch (e) { /* 尚未就緒 */ }
+        await sleep(60);
+    }
+    return false;
+}
+
+/** 把格座標(底面)投影成 iframe 內的螢幕座標，用於派發真實指標事件 */
+function cellToClient(win, api, cell) {
+    const view = api.state.view;
+    const v = view.worldOf([cell[0], cell[1], 0]);
+    v.y = 0; // 取地面高度，與 pickCell 的地面平面一致
+    v.project(view.camera);
+    const rect = view.canvas.getBoundingClientRect();
+    return {
+        x: rect.left + (v.x + 1) / 2 * rect.width,
+        y: rect.top + (1 - v.y) / 2 * rect.height,
+    };
+}
+
+function dispatchPointer(win, canvas, type, pt, extra = {}) {
+    const ev = new win.PointerEvent(type, Object.assign({
+        bubbles: true, cancelable: true, composed: true,
+        clientX: pt.x, clientY: pt.y,
+        pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons: type === 'pointerup' ? 0 : 1,
+    }, extra));
+    canvas.dispatchEvent(ev);
+}
+
+frame.addEventListener('load', async () => {
+    const win = frame.contentWindow;
+    const doc = frame.contentDocument;
+
+    win.addEventListener('error', (e) => consoleErrors.push(String(e.message)));
+    win.addEventListener('unhandledrejection', (e) => consoleErrors.push('unhandledrejection: ' + e.reason));
+
+    const ready = await waitFor(() => win.__cubefill && doc.querySelector('#screen-menu'));
+    check('主程式載入完成（window.__cubefill 就緒）', ready);
+    if (!ready) { finish(); return; }
+
+    const api = win.__cubefill;
+
+    // ---------- 初始畫面 ----------
+    section('初始畫面');
+    check('開場顯示主選單', doc.querySelector('#screen-menu').hidden === false);
+    check('遊戲畫面預設隱藏', doc.querySelector('#screen-game').hidden === true);
+    check('三個難度按鈕齊備', doc.querySelectorAll('.diff-btn').length === 3);
+
+    // ---------- 開始遊戲 ----------
+    section('開始遊戲（簡單）');
+    win.localStorage.clear();
+    doc.querySelector('.diff-btn[data-difficulty="easy"]').click();
+    const started = await waitFor(() => api.state.puzzle && api.state.gs && api.state.view);
+    check('點難度後成功開局', started);
+    if (!started) { finish(); return; }
+    await sleep(500);
+
+    check('切換到遊戲畫面', doc.querySelector('#screen-game').hidden === false);
+    check('WebGL 場景建立成功', !!api.state.view.renderer);
+    const canvas = api.state.view.canvas;
+    check('畫布尺寸正常', canvas.clientWidth > 100 && canvas.clientHeight > 100,
+        canvas.clientWidth + 'x' + canvas.clientHeight);
+    check('積木匣數量與關卡積木數相符',
+        doc.querySelectorAll('.tray-item').length === api.state.puzzle.pieces.length);
+    check('難度標示正確', doc.querySelector('#hud-difficulty').textContent === '簡單');
+    check('底板已建立', api.state.view.boardGroup.children.length === api.state.puzzle.footprint.length);
+    check('外框籠已建立', api.state.view.cageGroup.children.length === api.state.puzzle.footprint.length);
+
+    // ---------- 真實指標事件放置一塊積木 ----------
+    section('指標互動：實際點擊放置');
+    {
+        const pz = api.state.puzzle;
+        const step = pz.solution[0];
+        // 以解答中該塊的形狀與位置為目標
+        const cells = step.cells;
+        const minX = Math.min(...cells.map(c => c[0]));
+        const minY = Math.min(...cells.map(c => c[1]));
+        const minZ = Math.min(...cells.map(c => c[2]));
+
+        // 選取該塊並把姿態設成解答中的形狀
+        api.selectPiece(step.piece);
+        api.state.heldCells = cells.map(c => [c[0] - minX, c[1] - minY, c[2] - minZ])
+            .sort((a, b) => (a[0]-b[0])||(a[1]-b[1])||(a[2]-b[2]));
+        // 指定放置層，避免自動落層挑到別層
+        api.state.layerMode = String(minZ);
+
+        const pt = cellToClient(win, api, [minX, minY]);
+        dispatchPointer(win, canvas, 'pointerdown', pt);
+        await sleep(120);
+        check('按下後出現幽靈預覽', api.state.ghostCells !== null);
+        check('幽靈預覽位置與目標一致',
+            api.state.ghostCells && api.keyOf(api.state.ghostCells) === api.keyOf(cells));
+        check('幽靈預覽判定為合法', api.state.ghostValid === true);
+
+        dispatchPointer(win, canvas, 'pointerup', pt);
+        await sleep(150);
+        check('放開後積木確實放置', api.state.gs.placed.has(step.piece));
+        const placedCells = api.state.gs.placed.get(step.piece);
+        check('放置位置正確',
+            placedCells && api.keyOf(placedCells.cells) === api.keyOf(cells));
+        check('放置後場景有積木物件', api.state.view.piecesGroup.children.length === 1);
+        check('積木匣標記為已放置',
+            doc.querySelector('.tray-item[data-piece-id="' + step.piece + '"]').classList.contains('placed'));
+        check('放置後自動取消選取', api.state.heldPieceId === null);
+    }
+
+    // ---------- 點擊已放置的積木可取回 ----------
+    section('取回已放置的積木');
+    {
+        const pieceId = api.state.puzzle.solution[0].piece;
+        const cells = api.state.gs.placed.get(pieceId).cells;
+        const anchor = cells[0];
+        const pt = cellToClient(win, api, [anchor[0], anchor[1]]);
+        // 直接點在積木上（射線會打中積木本體）
+        dispatchPointer(win, canvas, 'pointerdown', pt);
+        await sleep(120);
+        dispatchPointer(win, canvas, 'pointerup', pt);
+        await sleep(120);
+        check('點擊已放置積木後被取回', !api.state.gs.placed.has(pieceId));
+        check('取回後自動成為手持積木', api.state.heldPieceId === pieceId);
+        check('取回後場景積木物件移除', api.state.view.piecesGroup.children.length === 0);
+    }
+
+    // ---------- 旋轉 ----------
+    section('旋轉積木');
+    {
+        api.selectPiece(0);
+        const before = api.keyOf(api.state.heldCells);
+        let changed = false;
+        for (const axis of ['x', 'y', 'z']) {
+            api.rotateHeld(axis);
+            if (api.keyOf(api.state.heldCells) !== before) changed = true;
+        }
+        check('旋轉會改變姿態（對稱形狀除外）', changed || api.state.heldCells.length <= 1);
+        const h = Math.max(...api.state.heldCells.map(c => c[2])) + 1;
+        check('旋轉後高度不超過兩層', h <= 2, '高度 ' + h);
+    }
+
+    // ---------- 非法放置 ----------
+    section('非法放置的處理');
+    {
+        api.selectPiece(0);
+        const far = api.state.heldCells.map(c => [c[0] + 90, c[1] + 90, c[2]]);
+        api.state.ghostCells = far;
+        api.state.ghostValid = api.state.gs.canPlace(0, far).ok;
+        check('超出外框判定為非法', api.state.ghostValid === false);
+        api.commitPlacement();
+        await sleep(60);
+        check('非法放置不會被接受', !api.state.gs.placed.has(0));
+        check('顯示錯誤提示', doc.querySelector('#toast').hidden === false);
+    }
+
+    // ---------- 提示功能 ----------
+    section('提示功能');
+    {
+        api.state.gs.reset();
+        api.state.view.renderPlaced(api.state.gs);
+        const before = api.state.gs.placed.size;
+        doc.querySelector('#btn-hint').click();
+        await sleep(200);
+        check('提示會放上一塊積木', api.state.gs.placed.size === before + 1);
+    }
+
+    // ---------- 重來 ----------
+    section('重來');
+    {
+        doc.querySelector('#btn-reset').click();
+        await sleep(150);
+        check('重來後清空所有積木', api.state.gs.placed.size === 0);
+        check('重來後場景無積木', api.state.view.piecesGroup.children.length === 0);
+    }
+
+    // ---------- 以真實操作完成整關 ----------
+    section('完整遊玩：全程真實點擊與旋轉鈕完成一關');
+    {
+        const pz = api.state.puzzle;
+        api.state.gs.reset();
+        api.state.view.renderPlaced(api.state.gs);
+        let rotatedIntoPlace = 0;
+        let fallbacks = 0;
+
+        for (const step of pz.solution) {
+            const cells = step.cells;
+            const minX = Math.min(...cells.map(c => c[0]));
+            const minY = Math.min(...cells.map(c => c[1]));
+            const minZ = Math.min(...cells.map(c => c[2]));
+            const wantShape = cells
+                .map(c => [c[0] - minX, c[1] - minY, c[2] - minZ])
+                .sort((a, b) => (a[0]-b[0])||(a[1]-b[1])||(a[2]-b[2]));
+            const wantKey = api.keyOf(wantShape);
+
+            // 以真實的積木匣點擊選取
+            doc.querySelector('.tray-item[data-piece-id="' + step.piece + '"]').click();
+            await sleep(20);
+
+            // 以真實的旋轉按鈕把積木轉到需要的姿態
+            const axes = ['x', 'y', 'z'];
+            let matched = api.keyOf(api.state.heldCells) === wantKey;
+            for (let i = 0; i < 60 && !matched; i++) {
+                doc.querySelector('.rot-btn[data-axis="' + axes[i % 3] + '"]').click();
+                matched = api.keyOf(api.state.heldCells) === wantKey;
+            }
+            if (matched) rotatedIntoPlace++;
+            else { api.state.heldCells = wantShape; fallbacks++; }
+
+            // 指定層別後，以真實指標事件點擊放置
+            doc.querySelector('.layer-btn[data-layer="' + minZ + '"]').click();
+            const pt = cellToClient(win, api, [minX, minY]);
+            dispatchPointer(win, canvas, 'pointerdown', pt);
+            await sleep(30);
+            dispatchPointer(win, canvas, 'pointerup', pt);
+            await sleep(60);
+        }
+        await sleep(300);
+
+        check('每塊積木都能用旋轉按鈕轉到所需姿態', fallbacks === 0,
+            fallbacks + ' 塊需要直接指定姿態');
+        check('全部積木都以真實點擊放置完成', api.state.gs.placed.size === pz.pieces.length,
+            '已放 ' + api.state.gs.placed.size + '/' + pz.pieces.length);
+        check('關卡判定為完成', api.state.gs.isSolved());
+
+        check('勝利畫面顯示', doc.querySelector('#overlay-win').hidden === false);
+        check('顯示完成用時', /\d\d:\d\d/.test(doc.querySelector('#win-time').textContent));
+        check('計時已停止', api.state.gs.finishedAt !== null);
+
+        const rec = JSON.parse(win.localStorage.getItem('cubefill3d.records'));
+        check('本地紀錄已寫入', rec && rec.easy && rec.easy.cleared === 1, JSON.stringify(rec && rec.easy));
+        check('最佳成績已記錄', rec && rec.easy.best !== null);
+        check('連勝計數正確', rec && rec.easy.streak === 1);
+    }
+
+    // ---------- 下一關 ----------
+    section('下一關與難度切換');
+    {
+        doc.querySelector('#btn-win-next').click();
+        const ok = await waitFor(() => api.state.gs && api.state.gs.placed.size === 0 && !api.state.gs.finishedAt);
+        check('下一關重新開局', ok);
+        check('勝利畫面關閉', doc.querySelector('#overlay-win').hidden === true);
+
+        // 回選單並改玩困難
+        doc.querySelector('#btn-back').click();
+        await sleep(120);
+        check('可回到主選單', doc.querySelector('#screen-menu').hidden === false);
+
+        doc.querySelector('.diff-btn[data-difficulty="hard"]').click();
+        const hardOk = await waitFor(() => api.state.puzzle && api.state.difficulty === 'hard');
+        await sleep(400);
+        check('困難難度可開局', hardOk);
+        check('困難關卡積木數為 4', api.state.puzzle.pieces.length === 4,
+            '實得 ' + (api.state.puzzle ? api.state.puzzle.pieces.length : '?'));
+        check('困難底面 6-7 格',
+            api.state.puzzle.footprint.length >= 6 && api.state.puzzle.footprint.length <= 7);
+
+        // 進階
+        doc.querySelector('#btn-back').click();
+        await sleep(100);
+        doc.querySelector('.diff-btn[data-difficulty="advanced"]').click();
+        const advOk = await waitFor(() => api.state.difficulty === 'advanced' && api.state.puzzle);
+        await sleep(300);
+        check('進階難度可開局', advOk);
+    }
+
+    // ---------- 連續生成穩定性 ----------
+    section('連續換關穩定性（30 次）');
+    {
+        let err = null;
+        for (let i = 0; i < 30; i++) {
+            try { api.newPuzzle(true); } catch (e) { err = e.message; break; }
+        }
+        await sleep(300);
+        check('連續換 30 關不出錯', err === null, err);
+        check('換關後狀態乾淨', api.state.gs.placed.size === 0 && api.state.heldPieceId === null);
+    }
+
+    // ---------- 對話框 ----------
+    section('說明與紀錄對話框');
+    {
+        doc.querySelector('#btn-back').click();
+        await sleep(100);
+        doc.querySelector('#btn-howto').click();
+        check('玩法說明可開啟', doc.querySelector('#overlay-howto').hidden === false);
+        doc.querySelector('#overlay-howto [data-close]').click();
+        check('玩法說明可關閉', doc.querySelector('#overlay-howto').hidden === true);
+
+        doc.querySelector('#btn-records').click();
+        check('成績紀錄可開啟', doc.querySelector('#overlay-records').hidden === false);
+        check('紀錄表格有三列', doc.querySelectorAll('#records-body tr').length === 3);
+        doc.querySelector('#overlay-records [data-close]').click();
+
+        const soundBtn = doc.querySelector('#btn-sound');
+        const label = soundBtn.textContent;
+        soundBtn.click();
+        check('音效開關可切換', soundBtn.textContent !== label);
+        soundBtn.click();
+    }
+
+    // ---------- 手機版面 ----------
+    section('手機尺寸（RWD）');
+    {
+        frame.style.width = '390px';
+        frame.style.height = '780px';
+        await sleep(600);
+        doc.querySelector('.diff-btn[data-difficulty="easy"]').click();
+        await sleep(600);
+        const c = api.state.view.canvas;
+        check('手機尺寸下畫布仍正常', c.clientWidth > 100 && c.clientHeight > 100,
+            c.clientWidth + 'x' + c.clientHeight);
+        check('手機尺寸下積木匣可見', doc.querySelectorAll('.tray-item').length > 0);
+        check('版面未橫向溢出', doc.documentElement.scrollWidth <= 400,
+            '寬度 ' + doc.documentElement.scrollWidth);
+    }
+
+    // ---------- 錯誤檢查 ----------
+    section('執行期錯誤');
+    check('全程沒有未捕捉的 JS 錯誤', consoleErrors.length === 0, consoleErrors.join(' | '));
+
+    finish();
+});
+</script>
+</body>
+</html>

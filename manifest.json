@@ -1,0 +1,19 @@
+{
+  "name": "立方填填 3D",
+  "short_name": "立方填填",
+  "description": "把積木鋪滿外框、剛好兩層高的立體填方益智遊戲，離線可玩。",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#10141b",
+  "theme_color": "#10141b",
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

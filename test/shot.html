@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head><meta charset="UTF-8"><title>screenshot harness</title>
+<style>html,body{margin:0;padding:0;background:#000;} iframe{border:0;display:block;}</style>
+</head>
+<body>
+<iframe id="f" src="../index.html"></iframe>
+<script type="module">
+// 截圖輔助頁：依查詢參數自動開局並擺上部分積木，供人工目視檢查畫面
+const q = new URLSearchParams(location.search);
+const d = q.get('d') || 'easy';
+const w = Number(q.get('w') || 900);
+const h = Number(q.get('h') || 680);
+const fill = Number(q.get('fill') || 0); // 要先放上幾塊積木
+const menuOnly = q.get('menu') === '1';
+
+const f = document.getElementById('f');
+f.style.width = w + 'px';
+f.style.height = h + 'px';
+
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+f.addEventListener('load', async () => {
+    const win = f.contentWindow, doc = f.contentDocument;
+    for (let i = 0; i < 200 && !win.__cubefill; i++) await sleep(50);
+    if (menuOnly) { document.title = 'shot ready'; return; }
+    doc.querySelector('.diff-btn[data-difficulty="' + d + '"]').click();
+    const api = win.__cubefill;
+    for (let i = 0; i < 200 && !(api.state.puzzle && api.state.view); i++) await sleep(50);
+    await sleep(500);
+    // 放上前 fill 塊，讓畫面同時看得到已放置積木與剩餘積木
+    for (let i = 0; i < fill && i < api.state.puzzle.solution.length; i++) {
+        const s = api.state.puzzle.solution[i];
+        api.state.gs.place(s.piece, s.cells, 0);
+    }
+    if (fill > 0) {
+        api.state.view.renderPlaced(api.state.gs);
+        // 同時選取下一塊並顯示幽靈預覽，檢查預覽外觀
+        const next = api.state.puzzle.solution[fill];
+        if (next) {
+            api.selectPiece(next.piece);
+            api.state.view.setGhost(next.cells, true);
+        }
+    }
+    await sleep(700);
+    document.title = 'shot ready';
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#10141b">
+<title>立方填填 3D</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- 主選單 -->
+<section id="screen-menu" class="screen">
+    <div class="menu-inner">
+        <h1 class="title">立方填填 <span class="title-3d">3D</span></h1>
+        <p class="subtitle">把積木鋪滿外框，剛好兩層高</p>
+
+        <div class="difficulty-list">
+            <button class="diff-btn" data-difficulty="easy">
+                <span class="diff-name">簡單</span>
+                <span class="diff-desc">4 格外框 / 3 塊積木</span>
+                <span class="diff-record" data-record="easy">最佳 --:--</span>
+            </button>
+            <button class="diff-btn" data-difficulty="advanced">
+                <span class="diff-name">進階</span>
+                <span class="diff-desc">5 格外框 / 3 塊積木</span>
+                <span class="diff-record" data-record="advanced">最佳 --:--</span>
+            </button>
+            <button class="diff-btn" data-difficulty="hard">
+                <span class="diff-name">困難</span>
+                <span class="diff-desc">6-7 格外框 / 4 塊積木</span>
+                <span class="diff-record" data-record="hard">最佳 --:--</span>
+            </button>
+        </div>
+
+        <div class="menu-actions">
+            <button id="btn-howto" class="text-btn">玩法說明</button>
+            <button id="btn-records" class="text-btn">成績紀錄</button>
+            <button id="btn-sound" class="text-btn">音效：開</button>
+        </div>
+    </div>
+</section>
+
+<!-- 遊戲畫面 -->
+<section id="screen-game" class="screen" hidden>
+    <header id="hud">
+        <button id="btn-back" class="hud-btn">選單</button>
+        <span id="hud-difficulty" class="hud-label">簡單</span>
+        <span id="hud-timer" class="hud-timer">00:00</span>
+        <div class="hud-right">
+            <button id="btn-hint" class="hud-btn">提示</button>
+            <button id="btn-reset" class="hud-btn">重來</button>
+            <button id="btn-new" class="hud-btn">新關卡</button>
+        </div>
+    </header>
+
+    <div id="stage">
+        <canvas id="view"></canvas>
+        <div id="layer-controls" class="floating-controls">
+            <span class="ctrl-label">放置層</span>
+            <button class="layer-btn active" data-layer="auto">自動</button>
+            <button class="layer-btn" data-layer="0">第 1 層</button>
+            <button class="layer-btn" data-layer="1">第 2 層</button>
+        </div>
+        <div id="rotate-controls" class="floating-controls">
+            <span class="ctrl-label">旋轉積木</span>
+            <button class="rot-btn" data-axis="x">X 軸</button>
+            <button class="rot-btn" data-axis="y">Y 軸</button>
+            <button class="rot-btn" data-axis="z">Z 軸</button>
+            <button id="btn-view-reset" class="rot-btn">正視角</button>
+        </div>
+        <div id="toast" class="toast" hidden></div>
+    </div>
+
+    <div id="tray-wrap">
+        <div id="tray"></div>
+        <p id="tray-hint">點選積木 → 旋轉 → 點外框放置；點已放置的積木可取回</p>
+    </div>
+</section>
+
+<!-- 勝利畫面 -->
+<div id="overlay-win" class="overlay" hidden>
+    <div class="dialog">
+        <h2>完成</h2>
+        <p class="win-time">用時 <strong id="win-time">00:00</strong></p>
+        <p class="win-sub" id="win-sub"></p>
+        <div class="dialog-actions">
+            <button id="btn-win-next" class="primary-btn">下一關</button>
+            <button id="btn-win-menu" class="text-btn">回選單</button>
+        </div>
+    </div>
+</div>
+
+<!-- 玩法說明 -->
+<div id="overlay-howto" class="overlay" hidden>
+    <div class="dialog dialog-text">
+        <h2>玩法說明</h2>
+        <ul>
+            <li>目標：用給定的積木把底面外框<strong>完全填滿，且剛好兩層高</strong>。</li>
+            <li>所有積木都必須用完，不能有空隙、不能超出外框、不能超過兩層。</li>
+            <li>點選下方積木匣中的一塊，用「旋轉積木」調整方向，再點外框放置。</li>
+            <li>點已放置的積木可取回重放；「放置層」可指定要放在第 1 層或第 2 層。</li>
+            <li>電腦：右鍵拖曳可旋轉視角、滾輪縮放。手機：雙指拖曳旋轉視角、雙指開合縮放。</li>
+            <li>全程計時但<strong>不限時</strong>，慢慢想沒關係，完成後會記錄用時。</li>
+        </ul>
+        <div class="dialog-actions">
+            <button class="primary-btn" data-close="overlay-howto">知道了</button>
+        </div>
+    </div>
+</div>
+
+<!-- 成績紀錄 -->
+<div id="overlay-records" class="overlay" hidden>
+    <div class="dialog dialog-text">
+        <h2>成績紀錄</h2>
+        <table class="records-table">
+            <thead>
+                <tr><th>難度</th><th>最佳</th><th>平均</th><th>完成</th><th>最長連勝</th></tr>
+            </thead>
+            <tbody id="records-body"></tbody>
+        </table>
+        <div class="dialog-actions">
+            <button id="btn-clear-records" class="text-btn danger">清除紀錄</button>
+            <button class="primary-btn" data-close="overlay-records">關閉</button>
+        </div>
+    </div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

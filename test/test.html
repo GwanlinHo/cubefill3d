@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<title>cubefill3d 核心邏輯測試</title>
+<style>
+    body { font-family: monospace; background: #14171c; color: #e6e8ea; padding: 16px; }
+    .pass { color: #6ddf9c; }
+    .fail { color: #ff7b6b; font-weight: bold; }
+    #summary { font-size: 18px; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<div id="summary">執行中...</div>
+<pre id="results"></pre>
+
+<script type="module">
+import { normalize, keyOf, orientations, ROTATIONS, isConnected, extent, connectedComponents } from '../js/core/polycube.js';
+import { solve, isSolvable, buildPlacements } from '../js/core/solver.js';
+import { generatePuzzle, verifyPuzzle, DIFFICULTIES, makeRng, makeFootprint, footprintToVolume, partitionVolume } from '../js/core/generator.js';
+import { GameState } from '../js/core/gamestate.js';
+
+const out = [];
+let passed = 0, failed = 0;
+
+function check(name, cond, detail) {
+    if (cond) { passed++; out.push('[O] ' + name); }
+    else { failed++; out.push('[X] ' + name + (detail ? ' -- ' + detail : '')); }
+}
+
+function section(title) { out.push(''); out.push('=== ' + title + ' ==='); }
+
+// ---------- polycube ----------
+section('polycube 基本運算');
+check('normalize 平移至原點', keyOf([[5,5,5],[6,5,5]]) === '0,0,0;1,0,0');
+check('normalize 排序穩定', keyOf([[1,0,0],[0,0,0]]) === keyOf([[0,0,0],[1,0,0]]));
+check('旋轉矩陣共 24 種', ROTATIONS.length === 24, '實得 ' + ROTATIONS.length);
+check('單一立方只有 1 種姿態', orientations([[0,0,0]]).length === 1);
+check('直線三連方有 3 種姿態', orientations([[0,0,0],[1,0,0],[2,0,0]]).length === 3,
+      '實得 ' + orientations([[0,0,0],[1,0,0],[2,0,0]]).length);
+check('L 形三連方有 12 種姿態', orientations([[0,0,0],[1,0,0],[0,1,0]]).length === 12,
+      '實得 ' + orientations([[0,0,0],[1,0,0],[0,1,0]]).length);
+check('2x2x2 立方只有 1 種姿態',
+      orientations([[0,0,0],[1,0,0],[0,1,0],[1,1,0],[0,0,1],[1,0,1],[0,1,1],[1,1,1]]).length === 1);
+check('姿態皆為正規化且格數不變',
+      orientations([[0,0,0],[1,0,0],[0,1,0]]).every(o => o.length === 3 && keyOf(o) === o.map(c=>c.join(',')).join(';')));
+check('連通判定：相連為真', isConnected([[0,0,0],[1,0,0],[1,1,0]]));
+check('連通判定：分離為假', isConnected([[0,0,0],[3,0,0]]) === false);
+check('連通判定：對角不算相鄰', isConnected([[0,0,0],[1,1,0]]) === false);
+check('extent 尺寸正確', extent([[0,0,0],[1,0,0],[0,0,1]]).join(',') === '2,1,2');
+check('connectedComponents 分群正確', connectedComponents(['0,0,0','1,0,0','5,5,5']).length === 2);
+
+// ---------- solver ----------
+section('solver 求解器');
+{
+    // 2x2 底面 x 兩層 = 8 格，用兩塊 2x2 平板可解
+    const volume = [];
+    for (let x=0;x<2;x++) for (let y=0;y<2;y++) for (let z=0;z<2;z++) volume.push([x,y,z]);
+    const flat = { cells: [[0,0,0],[1,0,0],[0,1,0],[1,1,0]] };
+    const sols = solve(volume, [{...flat}, {...flat}], { limit: 10 });
+    check('兩塊 2x2 平板可填滿 2x2x2', sols.length > 0);
+    check('解確實覆蓋全部 8 格', sols.length > 0 && new Set(sols[0].flatMap(p=>p.cells.map(c=>c.join(',')))).size === 8);
+
+    // 立方數不符 -> 無解
+    check('立方總數不符時判定無解', isSolvable(volume, [{...flat}]) === false);
+
+    // 高度限制：3 格高的直柱，其「直立」姿態必須被排除(平放姿態仍可用)
+    const tall = { cells: [[0,0,0],[0,0,1],[0,0,2]] };
+    const volume6 = [];
+    for (let x=0;x<3;x++) for (let z=0;z<2;z++) volume6.push([x,0,z]);
+    const tallPlacements = buildPlacements(volume6, [{...tall}]).placements;
+    check('所有擺放高度皆不超過兩層',
+        tallPlacements.length > 0 && tallPlacements.every(p => extent(p.cells)[2] <= 2));
+    check('三格高的直立姿態確實被排除',
+        tallPlacements.every(p => new Set(p.cells.map(c=>c[2])).size <= 2));
+
+    // 但直柱平放(3x1x1)可解
+    const flat3 = { cells: [[0,0,0],[1,0,0],[2,0,0]] };
+    check('平放三連方可填滿 3x1x2', isSolvable(volume6, [{...flat3}, {...flat3}]));
+
+    // buildPlacements 不產生超出體積的擺放
+    const bp = buildPlacements(volume, [{...flat}]);
+    check('所有擺放皆落在體積內',
+        bp.placements.every(p => p.cells.every(c => volume.some(v => v.join(',') === c.join(',')))));
+}
+
+// ---------- generator ----------
+section('generator 關卡生成');
+{
+    const rng = makeRng(12345);
+    const fp = makeFootprint(rng, 6);
+    check('footprint 格數正確', fp.length === 6);
+    check('footprint 無重複格', new Set(fp.map(c=>c.join(','))).size === 6);
+    const vol = footprintToVolume(fp);
+    check('體積 = 底面積 x 2', vol.length === 12);
+    check('體積含 z=0 與 z=1 兩層',
+        vol.filter(c=>c[2]===0).length === 6 && vol.filter(c=>c[2]===1).length === 6);
+
+    const parts = partitionVolume(vol, 4, [3,5], makeRng(999));
+    check('切割成功且塊數正確', parts !== null && parts.length === 4);
+    if (parts) {
+        check('切割後總格數等於體積', parts.reduce((s,p)=>s+p.length,0) === 12);
+        check('每塊皆連通', parts.every(p => isConnected(p)));
+        check('切割無重疊', new Set(parts.flatMap(p=>p.map(c=>c.join(',')))).size === 12);
+    }
+
+    // 同 seed 可重現
+    const a = generatePuzzle('advanced', { seed: 42 });
+    const b = generatePuzzle('advanced', { seed: 42 });
+    check('同 seed 產生相同關卡', JSON.stringify(a.volume) === JSON.stringify(b.volume)
+        && JSON.stringify(a.pieces.map(p=>p.cells)) === JSON.stringify(b.pieces.map(p=>p.cells)));
+}
+
+// ---------- 難度參數與壓力測試 ----------
+section('各難度生成壓測（每難度 1000 題，全部必須可解且不得拋出例外）');
+const STRESS = 1000;
+for (const key of Object.keys(DIFFICULTIES)) {
+    const cfg = DIFFICULTIES[key];
+    let allSolvable = true, sizeOk = true, volumeOk = true, connectedOk = true, solutionOk = true;
+    let failSeed = null;
+    const t0 = performance.now();
+    for (let i = 0; i < STRESS; i++) {
+        let pz;
+        try {
+            pz = generatePuzzle(key, { seed: i * 2654435761 % 0xffffffff, candidates: 2 });
+        } catch (e) {
+            allSolvable = false; failSeed = i; break;
+        }
+        // 體積正確
+        if (pz.volume.length !== pz.footprint.length * 2) { volumeOk = false; failSeed = i; }
+        // 積木大小在範圍內、總格數相符
+        const total = pz.pieces.reduce((s,p)=>s+p.cells.length,0);
+        if (total !== pz.volume.length) { sizeOk = false; failSeed = i; }
+        if (!pz.pieces.every(p => p.cells.length >= cfg.sizeRange[0] && p.cells.length <= cfg.sizeRange[1])) {
+            sizeOk = false; failSeed = i;
+        }
+        if (!pz.pieces.every(p => isConnected(p.cells))) { connectedOk = false; failSeed = i; }
+        // 內建解合法：覆蓋全體積、不重疊
+        const solCells = pz.solution.flatMap(s => s.cells.map(c => c.join(',')));
+        if (new Set(solCells).size !== pz.volume.length) { solutionOk = false; failSeed = i; }
+        // 求解器確認可解
+        if (!verifyPuzzle(pz)) { allSolvable = false; failSeed = i; break; }
+    }
+    const dt = Math.round(performance.now() - t0);
+    check(cfg.label + ' 全部可解 (' + STRESS + ' 題, ' + dt + 'ms)', allSolvable, '失敗於第 ' + failSeed + ' 題');
+    check(cfg.label + ' 積木大小與總格數符合設定', sizeOk);
+    check(cfg.label + ' 體積 = 底面積 x 2', volumeOk);
+    check(cfg.label + ' 每塊積木皆連通', connectedOk);
+    check(cfg.label + ' 內建解正確覆蓋全體積', solutionOk);
+}
+
+// ---------- gamestate ----------
+section('gamestate 遊戲狀態機');
+{
+    const pz = generatePuzzle('advanced', { seed: 777 });
+    const gs = new GameState(pz);
+    check('初始未完成', gs.isSolved() === false);
+    check('初始剩餘積木數正確', gs.remainingPieces().length === pz.pieces.length);
+    check('初始空格數 = 體積', gs.emptyCells().length === pz.volume.length);
+
+    // 依內建解逐一擺放
+    let allPlaced = true;
+    for (const step of pz.solution) {
+        const chk = gs.canPlace(step.piece, step.cells);
+        if (!chk.ok) { allPlaced = false; break; }
+        if (!gs.place(step.piece, step.cells, 0)) { allPlaced = false; break; }
+    }
+    check('依解答可完整擺放', allPlaced);
+    check('擺放完畢即判定完成', gs.isSolved());
+    check('完成後空格為 0', gs.emptyCells().length === 0);
+
+    // 非法擺放
+    const gs2 = new GameState(pz);
+    const outside = pz.solution[0].cells.map(c => [c[0] + 99, c[1], c[2]]);
+    check('超出外框被拒絕', gs2.canPlace(0, outside).ok === false);
+    gs2.place(pz.solution[0].piece, pz.solution[0].cells, 0);
+    const overlapPiece = pz.solution[1].piece;
+    check('重疊被拒絕', gs2.canPlace(overlapPiece, pz.solution[0].cells).ok === false);
+    check('已放置的積木不可重複放置', gs2.canPlace(pz.solution[0].piece, pz.solution[0].cells).ok === false);
+
+    // 移除
+    check('移除已放置積木', gs2.remove(pz.solution[0].piece) === true);
+    check('移除後空格恢復', gs2.emptyCells().length === pz.volume.length);
+    check('移除不存在的積木回傳 false', gs2.remove(99) === false);
+
+    // 重來
+    const gs3 = new GameState(pz);
+    gs3.place(pz.solution[0].piece, pz.solution[0].cells, 0);
+    gs3.reset();
+    check('重來後清空', gs3.placed.size === 0 && gs3.emptyCells().length === pz.volume.length);
+
+    // 提示
+    const gs4 = new GameState(pz);
+    const h = gs4.hint();
+    check('提示回傳合法的下一步', h && !h.stuck && gs4.canPlace(h.pieceId, h.cells).ok);
+
+    // 計時
+    const gs5 = new GameState(pz);
+    gs5.start(1000);
+    check('計時累計正確', gs5.elapsed(3000) === 2000);
+    gs5.pause(3000);
+    check('暫停後不再累計', gs5.elapsed(9000) === 2000);
+    gs5.resume(10000);
+    check('恢復後繼續累計', gs5.elapsed(11000) === 3000);
+    const fin = gs5.finish(12000);
+    check('完成後停錶並固定用時', fin === 4000 && gs5.elapsed(99999) === 4000);
+}
+
+// ---------- 輸出 ----------
+const summary = failed === 0
+    ? 'TEST_RESULT PASS ' + passed + '/' + (passed + failed)
+    : 'TEST_RESULT FAIL ' + failed + ' 項失敗 (通過 ' + passed + ')';
+document.getElementById('summary').textContent = summary;
+document.getElementById('summary').className = failed === 0 ? 'pass' : 'fail';
+document.getElementById('results').textContent = out.join('\n');
+document.title = summary;
+</script>
+</body>
+</html>

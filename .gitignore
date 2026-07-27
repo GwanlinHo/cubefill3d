@@ -1,0 +1,8 @@
+# 系統與編輯器
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# 本機測試暫存
+.cache/
