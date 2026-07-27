@@ -13,6 +13,13 @@ import {
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
+// 取回積木需長按；移動超過門檻視為拖曳（轉視角），兩者都是為了避免誤觸拆積木
+const LONG_PRESS_MS = 450;
+const TAP_MOVE_PX = 8;
+// 手持積木時，按在離盤面這個格數以內視為要放置，更遠視為拖背景轉視角。
+// 取 2 是因為幽靈預覽以包圍盒角落為錨點，L 形積木的合法錨點最遠可離盤面 2 格。
+const BOARD_MARGIN = 2;
+
 const state = {
     view: null,
     puzzle: null,
@@ -25,9 +32,11 @@ const state = {
     ghostValid: false,
     timerId: null,
     pointers: new Map(),
-    dragMode: 'none',     // none | orbit | orbitMulti | place
+    dragMode: 'none',     // none | orbit | orbitMulti | place | pressPiece
     lastPointer: null,
     pinchDistance: 0,
+    press: null,          // 長按取回中：{ pieceId, x, y, timer }
+    boardNear: null,      // 盤面附近格 Set('x,y')，判斷按下時是要放積木還是轉視角
     settings: loadSettings(),
 };
 
@@ -101,6 +110,15 @@ function newPuzzle(countAbandon) {
     state.heldPieceId = null;
     state.heldCells = null;
     state.ghostCells = null;
+    cancelPress();
+    state.boardNear = new Set();
+    for (const [x, y] of puzzle.footprint) {
+        for (let dx = -BOARD_MARGIN; dx <= BOARD_MARGIN; dx++) {
+            for (let dy = -BOARD_MARGIN; dy <= BOARD_MARGIN; dy++) {
+                state.boardNear.add((x + dx) + ',' + (y + dy));
+            }
+        }
+    }
 
     $('#hud-difficulty').textContent = DIFFICULTIES[state.difficulty].label;
     state.view.setPuzzle(puzzle);
@@ -251,6 +269,20 @@ function removePieceAt(pieceId) {
     selectPiece(pieceId);
 }
 
+function cancelPress() {
+    if (state.press) {
+        clearTimeout(state.press.timer);
+        state.press = null;
+    }
+}
+
+/** 按下的位置是否在盤面（含少許緩衝）上；不在則視為背景，可拖曳轉視角 */
+function isNearBoard(clientX, clientY) {
+    const cell = state.view.pickCell(clientX, clientY);
+    if (!cell) return false;
+    return state.boardNear !== null && state.boardNear.has(cell[0] + ',' + cell[1]);
+}
+
 function checkWin() {
     if (!state.gs.isSolved()) return;
     const total = state.gs.finish(performance.now());
@@ -283,6 +315,7 @@ function bindCanvasEvents(view) {
         state.lastPointer = { x: e.clientX, y: e.clientY };
 
         if (state.pointers.size >= 2) {
+            cancelPress();
             state.dragMode = 'orbitMulti';
             state.pinchDistance = pointerDistance();
             return;
@@ -293,14 +326,31 @@ function bindCanvasEvents(view) {
         }
         // 單指/左鍵：優先處理積木互動
         if (state.heldPieceId !== null) {
-            state.dragMode = 'place';
-            updateGhost(e.clientX, e.clientY);
+            // 按在盤面上才進入放置；按在背景則拖曳轉視角
+            if (isNearBoard(e.clientX, e.clientY)) {
+                state.dragMode = 'place';
+                updateGhost(e.clientX, e.clientY);
+            } else {
+                state.dragMode = 'orbit';
+            }
             return;
         }
         const hitPiece = view.pickPlacedPiece(e.clientX, e.clientY);
         if (hitPiece !== null) {
-            removePieceAt(hitPiece);
-            state.dragMode = 'none';
+            // 長按才取回；提前放開或拖曳都不會拆積木，避免誤觸
+            state.dragMode = 'pressPiece';
+            state.press = {
+                pieceId: hitPiece,
+                x: e.clientX,
+                y: e.clientY,
+                timer: setTimeout(() => {
+                    state.press = null;
+                    if (state.dragMode !== 'pressPiece') return;
+                    removePieceAt(hitPiece);
+                    // 取回後這次按壓結束；等下一次按盤面才開始放置，避免原地放回
+                    state.dragMode = 'none';
+                }, LONG_PRESS_MS),
+            };
             return;
         }
         state.dragMode = 'orbit';
@@ -318,6 +368,16 @@ function bindCanvasEvents(view) {
             const c = pointerCentroid();
             if (state.lastPointer) view.orbit.rotate(c.x - state.lastPointer.x, c.y - state.lastPointer.y);
             state.lastPointer = c;
+            return;
+        }
+
+        if (state.dragMode === 'pressPiece' && state.press) {
+            // 移動超過門檻就視為拖曳轉視角，取消長按取回
+            if (Math.hypot(e.clientX - state.press.x, e.clientY - state.press.y) > TAP_MOVE_PX) {
+                cancelPress();
+                state.dragMode = 'orbit';
+                state.lastPointer = { x: e.clientX, y: e.clientY };
+            }
             return;
         }
 
@@ -339,6 +399,10 @@ function bindCanvasEvents(view) {
     });
 
     const endPointer = (e) => {
+        if (state.dragMode === 'pressPiece') {
+            cancelPress();
+            toast('長按積木可取回');
+        }
         if (state.dragMode === 'place') commitPlacement();
         state.pointers.delete(e.pointerId);
         if (state.pointers.size === 0) {
@@ -351,6 +415,7 @@ function bindCanvasEvents(view) {
 
     canvas.addEventListener('pointerup', endPointer);
     canvas.addEventListener('pointercancel', (e) => {
+        cancelPress();
         state.pointers.delete(e.pointerId);
         if (state.pointers.size === 0) {
             state.dragMode = 'none';
@@ -564,6 +629,8 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 // 供自動化測試使用的介面（正式遊玩不需要）
 window.__cubefill = {
     state,
+    LONG_PRESS_MS,
+    TAP_MOVE_PX,
     startGame,
     newPuzzle,
     selectPiece,

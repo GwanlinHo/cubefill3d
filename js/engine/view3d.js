@@ -213,6 +213,8 @@ export class View3D {
 
     /** 螢幕座標轉為 NDC 並設定射線 */
     setRayFromEvent(clientX, clientY) {
+        // 相機矩陣平時只在 render 時更新；剛轉完視角就點擊會拿到上一幀的舊矩陣，需先同步
+        this.camera.updateMatrixWorld();
         const rect = this.canvas.getBoundingClientRect();
         const ndc = new THREE.Vector2(
             ((clientX - rect.left) / rect.width) * 2 - 1,

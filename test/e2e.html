@@ -25,11 +25,20 @@ const consoleErrors = [];
 function check(name, cond, detail) {
     if (cond) { passed++; out.push('[O] ' + name); }
     else { failed++; out.push('[X] ' + name + (detail ? ' -- ' + detail : '')); }
+    // 即時寫入 DOM：headless 提前 dump 時也能看到已跑到哪
+    document.getElementById('results').textContent = out.join('\n');
+    document.getElementById('summary').textContent = '執行中... ' + (passed + failed) + ' 項';
 }
 function section(t) { out.push(''); out.push('=== ' + t + ' ==='); }
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 function finish() {
+    // 停掉遊戲的動畫與計時器，headless 虛擬時間才能立即耗盡預算、正常退出
+    try {
+        const api = frame.contentWindow.__cubefill;
+        if (api && api.state.view) api.state.view.stop();
+        if (api && api.state.timerId) frame.contentWindow.clearInterval(api.state.timerId);
+    } catch (e) { /* 僅為收尾，失敗可忽略 */ }
     const summary = failed === 0
         ? 'E2E_RESULT PASS ' + passed + '/' + (passed + failed)
         : 'E2E_RESULT FAIL ' + failed + ' 項失敗 (通過 ' + passed + ')';
@@ -53,6 +62,8 @@ async function waitFor(fn, timeout = 20000) {
 /** 把格座標(底面)投影成 iframe 內的螢幕座標，用於派發真實指標事件 */
 function cellToClient(win, api, cell) {
     const view = api.state.view;
+    // headless 虛擬時間下 rAF 幾乎不跑，投影前需自行同步相機矩陣（含 matrixWorldInverse）
+    view.camera.updateMatrixWorld();
     const v = view.worldOf([cell[0], cell[1], 0]);
     v.y = 0; // 取地面高度，與 pickCell 的地面平面一致
     v.project(view.camera);
@@ -73,6 +84,7 @@ function dispatchPointer(win, canvas, type, pt, extra = {}) {
 }
 
 frame.addEventListener('load', async () => {
+    try {
     const win = frame.contentWindow;
     const doc = frame.contentDocument;
 
@@ -158,21 +170,85 @@ frame.addEventListener('load', async () => {
         check('放置後自動取消選取', api.state.heldPieceId === null);
     }
 
-    // ---------- 點擊已放置的積木可取回 ----------
-    section('取回已放置的積木');
+    // ---------- 取回已放置的積木（長按），以及誤觸防護 ----------
+    section('取回已放置的積木（長按與誤觸防護）');
     {
         const pieceId = api.state.puzzle.solution[0].piece;
         const cells = api.state.gs.placed.get(pieceId).cells;
         const anchor = cells[0];
         const pt = cellToClient(win, api, [anchor[0], anchor[1]]);
-        // 直接點在積木上（射線會打中積木本體）
+
+        // 快速點一下：不應取回（防誤觸）
         dispatchPointer(win, canvas, 'pointerdown', pt);
-        await sleep(120);
+        await sleep(80);
         dispatchPointer(win, canvas, 'pointerup', pt);
-        await sleep(120);
-        check('點擊已放置積木後被取回', !api.state.gs.placed.has(pieceId));
+        await sleep(80);
+        check('快速點擊不會取回積木', api.state.gs.placed.has(pieceId));
+        check('快速點擊顯示長按提示', doc.querySelector('#toast').hidden === false);
+
+        // 從積木上開始拖曳：不取回，改為轉視角
+        const theta0 = api.state.view.orbit.theta;
+        dispatchPointer(win, canvas, 'pointerdown', pt);
+        await sleep(60);
+        dispatchPointer(win, canvas, 'pointermove', { x: pt.x + 60, y: pt.y + 20 });
+        await sleep(60);
+        dispatchPointer(win, canvas, 'pointermove', { x: pt.x + 120, y: pt.y + 40 });
+        await sleep(60);
+        dispatchPointer(win, canvas, 'pointerup', { x: pt.x + 120, y: pt.y + 40 });
+        await sleep(80);
+        check('從積木上拖曳不會取回積木', api.state.gs.placed.has(pieceId));
+        check('從積木上拖曳會轉動視角', api.state.view.orbit.theta !== theta0);
+        api.state.view.orbit.reset();
+
+        // 長按：取回
+        dispatchPointer(win, canvas, 'pointerdown', pt);
+        await sleep(api.LONG_PRESS_MS + 250);
+        check('長按後積木被取回', !api.state.gs.placed.has(pieceId));
         check('取回後自動成為手持積木', api.state.heldPieceId === pieceId);
         check('取回後場景積木物件移除', api.state.view.piecesGroup.children.length === 0);
+        dispatchPointer(win, canvas, 'pointerup', pt);
+        await sleep(120);
+        check('長按放開後積木不會原地放回', !api.state.gs.placed.has(pieceId));
+        api.state.heldPieceId = null;
+        api.state.heldCells = null;
+    }
+
+    // ---------- 手持積木時仍可從背景拖曳轉視角 ----------
+    section('手持積木時的視角操作');
+    {
+        api.selectPiece(0);
+        const rect = canvas.getBoundingClientRect();
+        // 畫布角落離盤面很遠，屬於背景
+        const bg = { x: rect.left + 12, y: rect.top + 12 };
+        const theta0 = api.state.view.orbit.theta;
+        dispatchPointer(win, canvas, 'pointerdown', bg);
+        await sleep(60);
+        check('手持積木時按背景進入轉視角模式', api.state.dragMode === 'orbit');
+        dispatchPointer(win, canvas, 'pointermove', { x: bg.x + 80, y: bg.y + 30 });
+        await sleep(60);
+        dispatchPointer(win, canvas, 'pointerup', { x: bg.x + 80, y: bg.y + 30 });
+        await sleep(80);
+        check('手持積木時背景拖曳可轉動視角', api.state.view.orbit.theta !== theta0);
+        check('背景拖曳後仍保持手持積木', api.state.heldPieceId === 0);
+        check('背景拖曳不會誤放積木', api.state.gs.placed.size === 0);
+        api.state.view.orbit.reset();
+        await sleep(150); // 等下一次 render 同步相機矩陣，cellToClient 的投影才正確
+
+        // 按在盤面上仍照舊進入放置模式
+        const fp = api.state.puzzle.footprint[0];
+        const onBoard = cellToClient(win, api, [fp[0], fp[1]]);
+        dispatchPointer(win, canvas, 'pointerdown', onBoard);
+        await sleep(60);
+        check('手持積木時按盤面進入放置模式', api.state.dragMode === 'place');
+        check('按盤面出現幽靈預覽', api.state.ghostCells !== null);
+        dispatchPointer(win, canvas, 'pointercancel', onBoard);
+        await sleep(60);
+        api.state.gs.reset();
+        api.state.view.renderPlaced(api.state.gs);
+        win.__cubefill.state.heldPieceId = null;
+        win.__cubefill.state.heldCells = null;
+        api.state.ghostCells = null;
+        api.state.view.clearGhost();
     }
 
     // ---------- 旋轉 ----------
@@ -416,6 +492,10 @@ frame.addEventListener('load', async () => {
     section('執行期錯誤');
     check('全程沒有未捕捉的 JS 錯誤', consoleErrors.length === 0, consoleErrors.join(' | '));
 
+    } catch (err) {
+        failed++;
+        out.push('[X] 測試流程中斷: ' + ((err && err.stack) || err));
+    }
     finish();
 });
 </script>
