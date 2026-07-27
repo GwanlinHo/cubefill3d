@@ -73,8 +73,9 @@ body {
 /* ---------- 主選單 ---------- */
 #screen-menu {
     align-items: center;
-    justify-content: center;
-    padding: 24px 18px calc(24px + env(safe-area-inset-bottom));
+    /* 置中交給 .menu-inner 的 margin:auto——justify-content:center 在內容比螢幕高時
+       會把頂部裁到捲動範圍之外，手機上標題會被切掉且捲不到 */
+    padding: calc(24px + env(safe-area-inset-top)) 18px calc(24px + env(safe-area-inset-bottom));
     overflow-y: auto;
 }
 
@@ -82,6 +83,7 @@ body {
     width: 100%;
     max-width: 460px;
     text-align: center;
+    margin: auto;
 }
 
 .title {
