@@ -90,8 +90,8 @@ frame.addEventListener('load', async () => {
     check('開場顯示主選單', doc.querySelector('#screen-menu').hidden === false);
     check('遊戲畫面預設隱藏', doc.querySelector('#screen-game').hidden === true);
     check('三個難度按鈕齊備', doc.querySelectorAll('.diff-btn').length === 3);
-    check('標題不再強調 3D', doc.title === '立方填填'
-        && doc.querySelector('.title').textContent.trim() === '立方填填');
+    check('標題為「積木大師」', doc.title === '積木大師'
+        && doc.querySelector('.title').textContent.trim() === '積木大師');
     {
         const shotEl = doc.querySelector('.menu-shot');
         check('主選單有遊戲畫面圖', !!shotEl);

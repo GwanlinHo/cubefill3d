@@ -1,6 +1,6 @@
 {
-  "name": "立方填填",
-  "short_name": "立方填填",
+  "name": "積木大師",
+  "short_name": "積木大師",
   "description": "把積木鋪滿外框、剛好兩層高的立體填方益智遊戲，離線可玩。",
   "start_url": "./index.html",
   "scope": "./",
