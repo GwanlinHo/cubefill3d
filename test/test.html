@@ -19,6 +19,9 @@ import { normalize, keyOf, orientations, ROTATIONS, isConnected, extent, connect
 import { solve, isSolvable, buildPlacements } from '../js/core/solver.js';
 import { generatePuzzle, verifyPuzzle, DIFFICULTIES, makeRng, makeFootprint, footprintToVolume, partitionVolume } from '../js/core/generator.js';
 import { GameState } from '../js/core/gamestate.js';
+import { loadSettings, saveSettings, THEMES } from '../js/ui/records.js';
+// 只取設定表；載入 view3d 會一併載入 Three.js，但不會建立 WebGL context
+import { THEMES_3D } from '../js/engine/view3d.js';
 
 const out = [];
 let passed = 0, failed = 0;
@@ -204,6 +207,77 @@ section('gamestate 遊戲狀態機');
     check('恢復後繼續累計', gs5.elapsed(11000) === 3000);
     const fin = gs5.finish(12000);
     check('完成後停錶並固定用時', fin === 4000 && gs5.elapsed(99999) === 4000);
+}
+
+// ---------- 難度階梯 ----------
+section('難度階梯（體積與塊數必須嚴格遞增）');
+{
+    const order = ['easy', 'advanced', 'hard'];
+    let volOk = true, pieceOk = true;
+    const shape = [];
+    for (let i = 0; i < order.length; i++) {
+        const c = DIFFICULTIES[order[i]];
+        shape.push({ minVol: c.footprint[0] * 2, maxVol: c.footprint[1] * 2, pieces: c.pieceCount[0] });
+    }
+    for (let i = 1; i < shape.length; i++) {
+        if (shape[i].minVol <= shape[i - 1].minVol) volOk = false;
+        if (shape[i].pieces <= shape[i - 1].pieces) pieceOk = false;
+    }
+    check('體積逐級變大', volOk, shape.map((s) => s.minVol + '-' + s.maxVol).join(' / '));
+    check('塊數逐級變多', pieceOk, shape.map((s) => s.pieces).join(' / '));
+    check('簡單級不再出現 2 格小塊', DIFFICULTIES.easy.sizeRange[0] >= 3);
+
+    // 實際生成 40 題確認體積符合設定
+    let matched = true;
+    for (const key of order) {
+        const cfg = DIFFICULTIES[key];
+        for (let i = 0; i < 40; i++) {
+            const pz = generatePuzzle(key, { seed: 90001 + i * 7717, candidates: 2 });
+            const fp = pz.footprint.length;
+            if (fp < cfg.footprint[0] || fp > cfg.footprint[1]) matched = false;
+            if (pz.pieces.length !== cfg.pieceCount[0]) matched = false;
+        }
+    }
+    check('生成結果的外框大小與塊數符合難度設定', matched);
+}
+
+// ---------- 設定（主題） ----------
+section('設定：主題');
+{
+    const KEY = 'cubefill3d.settings';
+    const backup = localStorage.getItem(KEY);
+
+    localStorage.removeItem(KEY);
+    check('預設主題為暖色', loadSettings().theme === 'warm');
+    check('預設音效為開', loadSettings().sound === true);
+
+    localStorage.setItem(KEY, JSON.stringify({ theme: 'dark', sound: false }));
+    check('可讀回已儲存的深色主題', loadSettings().theme === 'dark');
+    check('可讀回已儲存的音效設定', loadSettings().sound === false);
+
+    localStorage.setItem(KEY, JSON.stringify({ theme: '不存在的主題' }));
+    check('非法主題值回退為暖色', loadSettings().theme === 'warm');
+
+    localStorage.setItem(KEY, '這不是 JSON');
+    check('設定損毀時回退為預設值',
+        loadSettings().theme === 'warm' && loadSettings().sound === true);
+
+    saveSettings({ sound: true, theme: 'dark' });
+    check('saveSettings 可寫入並讀回', loadSettings().theme === 'dark');
+
+    if (backup === null) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, backup);
+}
+
+// ---------- 3D 主題設定表 ----------
+section('3D 場景主題');
+{
+    check('兩套 3D 主題皆存在', !!THEMES_3D.warm && !!THEMES_3D.dark);
+    const keys = Object.keys(THEMES_3D.warm).sort().join(',');
+    check('兩套主題的欄位一致', keys === Object.keys(THEMES_3D.dark).sort().join(','));
+    check('暖色主題底色為淺色', THEMES_3D.warm.clear === 0xf2ecdf);
+    check('深色主題底色為深色', THEMES_3D.dark.clear === 0x10141b);
+    check('CSS 與 3D 的主題清單一致', THEMES.every((t) => !!THEMES_3D[t]) && THEMES.length === 2);
 }
 
 // ---------- 輸出 ----------

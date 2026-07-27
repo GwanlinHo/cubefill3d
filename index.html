@@ -3,11 +3,20 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#10141b">
+<meta name="theme-color" content="#f6f1e7">
 <title>立方填填 3D</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/style.css">
+<script>
+// 在樣式套用前先決定主題，避免載入瞬間閃過另一種底色
+(function () {
+    try {
+        var s = JSON.parse(localStorage.getItem('cubefill3d.settings') || '{}');
+        if (s && s.theme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+    } catch (e) { /* 儲存空間不可用時用預設主題 */ }
+})();
+</script>
 </head>
 <body>
 
@@ -20,17 +29,17 @@
         <div class="difficulty-list">
             <button class="diff-btn" data-difficulty="easy">
                 <span class="diff-name">簡單</span>
-                <span class="diff-desc">4 格外框 / 3 塊積木</span>
+                <span class="diff-desc">5 格外框 / 3 塊積木</span>
                 <span class="diff-record" data-record="easy">最佳 --:--</span>
             </button>
             <button class="diff-btn" data-difficulty="advanced">
                 <span class="diff-name">進階</span>
-                <span class="diff-desc">5 格外框 / 3 塊積木</span>
+                <span class="diff-desc">6-7 格外框 / 4 塊積木</span>
                 <span class="diff-record" data-record="advanced">最佳 --:--</span>
             </button>
             <button class="diff-btn" data-difficulty="hard">
                 <span class="diff-name">困難</span>
-                <span class="diff-desc">6-7 格外框 / 4 塊積木</span>
+                <span class="diff-desc">7-8 格外框 / 5 塊積木</span>
                 <span class="diff-record" data-record="hard">最佳 --:--</span>
             </button>
         </div>
@@ -39,6 +48,7 @@
             <button id="btn-howto" class="text-btn">玩法說明</button>
             <button id="btn-records" class="text-btn">成績紀錄</button>
             <button id="btn-sound" class="text-btn">音效：開</button>
+            <button id="btn-theme" class="text-btn">主題：暖色</button>
         </div>
     </div>
 </section>

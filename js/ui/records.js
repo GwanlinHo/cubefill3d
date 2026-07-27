@@ -59,8 +59,15 @@ export function resetRecords() {
     return loadRecords();
 }
 
+export const THEMES = ['warm', 'dark'];
+
 export function loadSettings() {
-    return Object.assign({ sound: true }, safeParse(localStorage.getItem(SETTINGS_KEY), {}));
+    const s = Object.assign(
+        { sound: true, theme: 'warm' },
+        safeParse(localStorage.getItem(SETTINGS_KEY), {})
+    );
+    if (!THEMES.includes(s.theme)) s.theme = 'warm';
+    return s;
 }
 
 export function saveSettings(settings) {

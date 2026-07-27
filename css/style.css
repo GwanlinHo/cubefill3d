@@ -1,5 +1,28 @@
 /* 立方填填 3D - 版面與樣式 */
+
+/* 預設為暖色柔和主題；深色主題以 data-theme="dark" 覆寫。
+   所有顏色一律走變數，3D 場景的對應色在 view3d.js 的 THEMES_3D。 */
 :root {
+    --bg: #f6f1e7;
+    --panel: #fffdf8;
+    --panel-2: #f2ebdd;
+    --line: #e2d8c7;
+    --text: #3a3229;
+    --muted: #8a7d6b;
+    --accent: #b5652f;
+    --ok: #2f8f5f;
+    --bad: #c0453a;
+    --float-bg: rgba(255, 253, 248, 0.92);
+    --overlay-bg: rgba(58, 50, 41, 0.42);
+    --on-accent: #fffdf8;
+    --danger-line: #e3bdb6;
+    --bad-text: #8f2f26;
+    --accent-soft: rgba(181, 101, 47, 0.22);
+    --num: #3a3229;
+    --num-shadow: 0 0 3px rgba(255, 253, 248, 0.95), 0 1px 2px rgba(255, 253, 248, 0.95);
+}
+
+:root[data-theme="dark"] {
     --bg: #10141b;
     --panel: #1a212c;
     --panel-2: #222b39;
@@ -9,6 +32,14 @@
     --accent: #4d9be6;
     --ok: #54d98c;
     --bad: #e0574a;
+    --float-bg: rgba(20, 26, 35, 0.86);
+    --overlay-bg: rgba(6, 9, 13, 0.72);
+    --on-accent: #0d1117;
+    --danger-line: #4a2b2b;
+    --bad-text: #ffb3aa;
+    --accent-soft: rgba(77, 155, 230, 0.3);
+    --num: #ffffff;
+    --num-shadow: 0 0 3px rgba(0, 0, 0, 0.9), 0 1px 2px rgba(0, 0, 0, 0.9);
 }
 
 * { box-sizing: border-box; }
@@ -115,7 +146,7 @@ body {
 }
 
 .text-btn:hover { color: var(--text); border-color: var(--accent); }
-.text-btn.danger { color: var(--bad); border-color: #4a2b2b; }
+.text-btn.danger { color: var(--bad); border-color: var(--danger-line); }
 
 /* ---------- 遊戲畫面 ---------- */
 #hud {
@@ -179,7 +210,7 @@ body {
     align-items: center;
     gap: 6px;
     padding: 8px;
-    background: rgba(20, 26, 35, 0.86);
+    background: var(--float-bg);
     border: 1px solid var(--line);
     border-radius: 10px;
     flex-wrap: wrap;
@@ -208,7 +239,7 @@ body {
 .layer-btn.active {
     background: var(--accent);
     border-color: var(--accent);
-    color: #0d1117;
+    color: var(--on-accent);
     font-weight: 700;
 }
 
@@ -219,7 +250,7 @@ body {
     left: 50%;
     top: 14px;
     transform: translateX(-50%);
-    background: rgba(20, 26, 35, 0.95);
+    background: var(--float-bg);
     border: 1px solid var(--line);
     padding: 9px 15px;
     border-radius: 8px;
@@ -228,7 +259,7 @@ body {
     z-index: 5;
 }
 
-.toast.bad { border-color: var(--bad); color: #ffb3aa; }
+.toast.bad { border-color: var(--bad); color: var(--bad-text); }
 .toast[hidden] { display: none; }
 
 /* ---------- 積木匣 ---------- */
@@ -269,14 +300,14 @@ body {
     left: 5px;
     z-index: 2;
     font-size: 12px;
-    color: #ffffff;
+    color: var(--num);
     font-weight: 700;
-    text-shadow: 0 0 3px rgba(0, 0, 0, 0.9), 0 1px 2px rgba(0, 0, 0, 0.9);
+    text-shadow: var(--num-shadow);
 }
 
 .tray-item.selected {
     border-color: var(--accent);
-    box-shadow: 0 0 0 2px rgba(77, 155, 230, 0.3);
+    box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 .tray-item.placed {
@@ -295,7 +326,7 @@ body {
 .overlay {
     position: fixed;
     inset: 0;
-    background: rgba(6, 9, 13, 0.72);
+    background: var(--overlay-bg);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -337,7 +368,7 @@ body {
 .primary-btn {
     background: var(--accent);
     border: none;
-    color: #0d1117;
+    color: var(--on-accent);
     font-weight: 700;
     padding: 11px 22px;
     border-radius: 9px;

@@ -4,25 +4,53 @@ import { OrbitCamera } from './orbit.js';
 
 const CELL = 1;
 
+/** 3D 場景配色，與 css/style.css 的兩套主題對應 */
+export const THEMES_3D = {
+    warm: {
+        clear: 0xf2ecdf,
+        plate: 0xc4b393,
+        // 線材質不受光照影響，淺底下必須夠深才看得出目標空間的邊界
+        cage: 0x6f5c42,
+        cageOpacity: 0.95,
+        edge: 0x4a3f33,
+        edgeOpacity: 0.32,
+        ghostEdgeOpacity: 0.2,
+        hemiSky: 0xfff6e6,
+        hemiGround: 0xa8977a,
+        fill: 0xffe3bd,
+    },
+    dark: {
+        clear: 0x10141b,
+        plate: 0x51617a,
+        cage: 0x8fb0d6,
+        cageOpacity: 0.62,
+        edge: 0x101418,
+        edgeOpacity: 0.85,
+        ghostEdgeOpacity: 0.4,
+        hemiSky: 0xdfe9ff,
+        hemiGround: 0x1b2028,
+        fill: 0x99bbff,
+    },
+};
+
 export class View3D {
-    constructor(canvas) {
+    constructor(canvas, themeName = 'warm') {
         this.canvas = canvas;
         this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
-        this.renderer.setClearColor(0x10141b, 1);
 
         this.scene = new THREE.Scene();
         this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
         this.orbit = new OrbitCamera(this.camera, canvas);
 
         // 光源：半球光提供環境亮度，平行光提供立體感
-        const hemi = new THREE.HemisphereLight(0xdfe9ff, 0x1b2028, 1.05);
-        this.scene.add(hemi);
+        this.hemi = new THREE.HemisphereLight(0xdfe9ff, 0x1b2028, 1.05);
+        this.scene.add(this.hemi);
         const dir = new THREE.DirectionalLight(0xffffff, 1.15);
         dir.position.set(6, 12, 8);
         this.scene.add(dir);
-        const dir2 = new THREE.DirectionalLight(0x99bbff, 0.35);
-        dir2.position.set(-8, 6, -6);
-        this.scene.add(dir2);
+        this.fillLight = new THREE.DirectionalLight(0x99bbff, 0.35);
+        this.fillLight.position.set(-8, 6, -6);
+        this.scene.add(this.fillLight);
 
         this.boardGroup = new THREE.Group();
         this.cageGroup = new THREE.Group();
@@ -40,6 +68,16 @@ export class View3D {
 
         this.cubeGeo = new THREE.BoxGeometry(0.94, 0.94, 0.94);
         this.edgeGeo = new THREE.EdgesGeometry(this.cubeGeo);
+        // 底板與外框籠的幾何/材質全場共用；標記 __shared 讓 clearGroup 不要釋放它們，
+        // 換主題時只需改這兩個材質的顏色，不必重建整個場景。
+        this.plateGeo = new THREE.BoxGeometry(0.98, 0.16, 0.98);
+        this.cageGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 2, 1));
+        this.plateMat = new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0.0 });
+        this.cageMat = new THREE.LineBasicMaterial({ transparent: true });
+        [this.cubeGeo, this.edgeGeo, this.plateGeo, this.cageGeo, this.plateMat, this.cageMat]
+            .forEach((o) => { o.__shared = true; });
+
+        this.setTheme(themeName);
 
         this._running = false;
         this._onResize = () => this.resize();
@@ -79,23 +117,14 @@ export class View3D {
         this.offY = (minY + maxY) / 2;
         this.footprintKeys = new Set(puzzle.footprint.map((c) => c.join(',')));
 
-        const plateGeo = new THREE.BoxGeometry(0.98, 0.16, 0.98);
-        const plateMat = new THREE.MeshStandardMaterial({
-            color: 0x51617a, roughness: 0.75, metalness: 0.0,
-        });
-        const cageMat = new THREE.LineBasicMaterial({ color: 0x8fb0d6, transparent: true, opacity: 0.62 });
-
         for (const [x, y] of puzzle.footprint) {
-            const plate = new THREE.Mesh(plateGeo, plateMat);
+            const plate = new THREE.Mesh(this.plateGeo, this.plateMat);
             const w = this.worldOf([x, y, 0]);
             plate.position.set(w.x, -0.06, w.z);
             this.boardGroup.add(plate);
 
             // 兩層高的外框線籠，標示合法空間
-            const cage = new THREE.LineSegments(
-                new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 2, 1)),
-                cageMat
-            );
+            const cage = new THREE.LineSegments(this.cageGeo, this.cageMat);
             cage.position.set(w.x, 1, w.z);
             this.cageGroup.add(cage);
         }
@@ -110,9 +139,26 @@ export class View3D {
     clearGroup(group) {
         while (group.children.length) {
             const c = group.children.pop();
-            if (c.geometry && c.geometry !== this.cubeGeo && c.geometry !== this.edgeGeo) c.geometry.dispose();
+            if (c.geometry && !c.geometry.__shared) c.geometry.dispose();
             if (c.material && c.material.dispose && !c.material.__shared) c.material.dispose();
         }
+    }
+
+    /**
+     * 套用主題：只改共用材質與光源顏色，不重建場景。
+     * 已放置的積木有各自的描邊材質，需由呼叫端在換色後重繪（renderPlaced）。
+     */
+    setTheme(name) {
+        const t = THEMES_3D[name] || THEMES_3D.warm;
+        this.themeName = THEMES_3D[name] ? name : 'warm';
+        this.theme = t;
+        this.renderer.setClearColor(t.clear, 1);
+        this.plateMat.color.setHex(t.plate);
+        this.cageMat.color.setHex(t.cage);
+        this.cageMat.opacity = t.cageOpacity;
+        this.hemi.color.setHex(t.hemiSky);
+        this.hemi.groundColor.setHex(t.hemiGround);
+        this.fillLight.color.setHex(t.fill);
     }
 
     /** 建立一塊積木的 3D 物件 */
@@ -126,7 +172,9 @@ export class View3D {
             opacity: opts.opacity === undefined ? 1 : opts.opacity,
         });
         const edgeMat = new THREE.LineBasicMaterial({
-            color: 0x101418, transparent: true, opacity: opts.transparent ? 0.4 : 0.85,
+            color: this.theme.edge,
+            transparent: true,
+            opacity: opts.transparent ? this.theme.ghostEdgeOpacity : this.theme.edgeOpacity,
         });
         for (const cell of cells) {
             const mesh = new THREE.Mesh(this.cubeGeo, mat);

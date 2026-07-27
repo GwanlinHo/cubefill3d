@@ -37,18 +37,21 @@ function shuffle(rng, arr) {
 export const DIFFICULTIES = {
     easy: {
         key: 'easy', label: '簡單',
-        footprint: [4, 4], pieceCount: [3, 3], sizeRange: [2, 4],
-        preferMoreSolutions: true, preferSpan: false,
+        footprint: [5, 5], pieceCount: [3, 3], sizeRange: [3, 4],
+        preferMoreSolutions: false, preferSpan: false,
+        candidates: 6,
     },
     advanced: {
         key: 'advanced', label: '進階',
-        footprint: [5, 5], pieceCount: [3, 3], sizeRange: [3, 4],
-        preferMoreSolutions: false, preferSpan: false,
+        footprint: [6, 7], pieceCount: [4, 4], sizeRange: [3, 5],
+        preferMoreSolutions: false, preferSpan: true,
+        candidates: 8,
     },
     hard: {
         key: 'hard', label: '困難',
-        footprint: [6, 7], pieceCount: [4, 4], sizeRange: [3, 5],
+        footprint: [7, 8], pieceCount: [5, 5], sizeRange: [3, 5],
         preferMoreSolutions: false, preferSpan: true,
+        candidates: 20,
     },
 };
 
@@ -208,18 +211,26 @@ function buildPuzzle(difficultyKey, footprint, volume, parts, seed) {
     };
 }
 
-/** 評分：依難度偏好挑選較合適的候選關卡 */
+/** 解數量上限：越大越能分辨候選優劣，但求解成本也越高 */
+const SOLUTION_CAP = 2000;
+
+/**
+ * 評分：依難度偏好挑選較合適的候選關卡。
+ *
+ * 解數量以對數尺度計分，而非線性後截斷。板子越大解自然越多，
+ * 線性截斷會讓大板子的候選全部撞到上限、分數同為 0 而失去鑑別力，
+ * 使得跨層加分主導選擇（困難級因此反而挑到解較多的關卡）。
+ */
 function scorePuzzle(puzzle, config) {
-    const solutions = countSolutions(puzzle.volume, puzzle.pieces, 120);
+    const solutions = countSolutions(puzzle.volume, puzzle.pieces, SOLUTION_CAP);
     // 跨兩層(z 方向高度為 2)的積木數量，困難級偏好較多
     const spanning = puzzle.pieces.filter((p) => extent(p.cells)[2] === 2).length;
-    let score = 0;
-    if (config.preferMoreSolutions) {
-        score += Math.min(solutions, 60);          // 解越多越簡單
-    } else {
-        score += Math.max(0, 60 - Math.min(solutions, 60)); // 解越少越難
-    }
-    if (config.preferSpan) score += spanning * 8;
+    const spread = Math.log2(solutions + 2);
+    let score = config.preferMoreSolutions
+        ? spread * 8          // 解越多越簡單
+        : 60 / spread;        // 解越少越難
+    // 加分刻意壓在鑑別力之下，避免蓋過解數量的主導地位
+    if (config.preferSpan) score += spanning * 3;
     return { score, solutions, spanning };
 }
 
@@ -234,7 +245,9 @@ export function generatePuzzle(difficultyKey, opts = {}) {
     const baseSeed = opts.seed === undefined
         ? Math.floor(Math.random() * 0xffffffff)
         : opts.seed;
-    const candidateCount = opts.candidates === undefined ? 6 : opts.candidates;
+    const candidateCount = opts.candidates === undefined
+        ? (config.candidates || 6)
+        : opts.candidates;
 
     // 收集候選：切割具隨機性，個別 seed 可能失敗，因此持續換 seed 重試直到取得足夠候選。
     // 這保證玩家按下「新關卡」時不會因單次隨機失敗而拿不到題目。

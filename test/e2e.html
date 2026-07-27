@@ -16,6 +16,8 @@
 <iframe id="frame" src="../index.html"></iframe>
 
 <script type="module">
+import { DIFFICULTIES } from '../js/core/generator.js';
+
 const out = [];
 let passed = 0, failed = 0;
 const consoleErrors = [];
@@ -289,10 +291,15 @@ frame.addEventListener('load', async () => {
         const hardOk = await waitFor(() => api.state.puzzle && api.state.difficulty === 'hard');
         await sleep(400);
         check('困難難度可開局', hardOk);
-        check('困難關卡積木數為 4', api.state.puzzle.pieces.length === 4,
+        // 期望值一律取自難度表，避免調整難度後測試變成過期的硬編碼
+        const hardCfg = DIFFICULTIES.hard;
+        check('困難關卡積木數符合難度表（' + hardCfg.pieceCount[0] + ' 塊）',
+            api.state.puzzle.pieces.length === hardCfg.pieceCount[0],
             '實得 ' + (api.state.puzzle ? api.state.puzzle.pieces.length : '?'));
-        check('困難底面 6-7 格',
-            api.state.puzzle.footprint.length >= 6 && api.state.puzzle.footprint.length <= 7);
+        check('困難底面格數符合難度表（' + hardCfg.footprint.join('-') + ' 格）',
+            api.state.puzzle.footprint.length >= hardCfg.footprint[0]
+            && api.state.puzzle.footprint.length <= hardCfg.footprint[1],
+            '實得 ' + api.state.puzzle.footprint.length);
 
         // 進階
         doc.querySelector('#btn-back').click();
@@ -335,6 +342,49 @@ frame.addEventListener('load', async () => {
         soundBtn.click();
         check('音效開關可切換', soundBtn.textContent !== label);
         soundBtn.click();
+    }
+
+    // ---------- 主題切換 ----------
+    section('主題切換（暖色 / 深色）');
+    {
+        const themeBtn = doc.querySelector('#btn-theme');
+        const root = doc.documentElement;
+        check('主題按鈕存在', !!themeBtn);
+        check('預設主題為暖色', root.getAttribute('data-theme') === 'warm');
+        check('預設 3D 場景為暖色底', api.state.view.themeName === 'warm'
+            && api.state.view.theme.clear === 0xf2ecdf);
+        const warmBg = win.getComputedStyle(doc.body).backgroundColor;
+
+        themeBtn.click();
+        await sleep(150);
+        check('切換後標記 data-theme=dark', root.getAttribute('data-theme') === 'dark');
+        check('切換後 3D 場景改為深色底', api.state.view.themeName === 'dark'
+            && api.state.view.theme.clear === 0x10141b);
+        const darkBg = win.getComputedStyle(doc.body).backgroundColor;
+        check('切換後頁面底色確實改變', darkBg !== warmBg, warmBg + ' -> ' + darkBg);
+        check('按鈕文字跟著更新', themeBtn.textContent.indexOf('深色') >= 0, themeBtn.textContent);
+        check('meta theme-color 跟著更新',
+            doc.querySelector('meta[name="theme-color"]').getAttribute('content') === '#10141b');
+        check('主題寫入 localStorage',
+            JSON.parse(win.localStorage.getItem('cubefill3d.settings')).theme === 'dark');
+
+        // 換主題後仍能正常遊玩：已放置的積木需重繪且不報錯
+        api.newPuzzle(false);
+        await sleep(200);
+        api.selectPiece(0);
+        const cells0 = api.absoluteCellsAt(api.state.puzzle.footprint[0][0], api.state.puzzle.footprint[0][1]);
+        api.updateGhost(0, 0);
+        check('深色主題下仍可選取與計算擺放', Array.isArray(cells0) && cells0.length > 0);
+        check('深色主題下場景物件正常', api.state.view.boardGroup.children.length
+            === api.state.puzzle.footprint.length);
+
+        themeBtn.click();
+        await sleep(150);
+        check('可切回暖色', root.getAttribute('data-theme') === 'warm'
+            && api.state.view.themeName === 'warm');
+        check('切回後底色復原', win.getComputedStyle(doc.body).backgroundColor === warmBg);
+        check('暖色也寫回 localStorage',
+            JSON.parse(win.localStorage.getItem('cubefill3d.settings')).theme === 'warm');
     }
 
     // ---------- 手機版面 ----------

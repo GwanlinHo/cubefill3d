@@ -7,7 +7,7 @@ import { drawPolycube } from './ui/thumbnail.js';
 import { Sound } from './ui/sound.js';
 import {
     loadRecords, recordClear, recordAbandon, resetRecords,
-    loadSettings, saveSettings, formatTime,
+    loadSettings, saveSettings, formatTime, THEMES,
 } from './ui/records.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -33,6 +33,27 @@ const state = {
 
 const sound = new Sound(state.settings.sound);
 
+// ---------- 主題 ----------
+const THEME_LABEL = { warm: '暖色', dark: '深色' };
+const THEME_META = { warm: '#f6f1e7', dark: '#10141b' };
+
+/** 套用主題：CSS 變數靠 data-theme 切換，3D 場景需另行換色並重繪 */
+function applyTheme(name) {
+    const theme = THEMES.includes(name) ? name : 'warm';
+    state.settings.theme = theme;
+    document.documentElement.dataset.theme = theme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', THEME_META[theme]);
+    if (state.view) {
+        state.view.setTheme(theme);
+        // 積木與幽靈預覽的描邊材質是各自建立的，換主題後要重繪才會套到新色
+        if (state.gs) state.view.renderPlaced(state.gs);
+        if (state.ghostCells) state.view.setGhost(state.ghostCells, state.ghostValid);
+    }
+    const btn = $('#btn-theme');
+    if (btn) btn.textContent = '主題：' + THEME_LABEL[theme];
+}
+
 // ---------- 畫面切換 ----------
 function showScreen(name) {
     $('#screen-menu').hidden = (name !== 'menu');
@@ -56,7 +77,7 @@ function startGame(difficulty) {
     state.difficulty = difficulty;
     sound.unlock();
     if (!state.view) {
-        state.view = new View3D($('#view'));
+        state.view = new View3D($('#view'), state.settings.theme);
         bindCanvasEvents(state.view);
         state.view.start();
     }
@@ -513,6 +534,11 @@ function bindUI() {
         btn.addEventListener('click', () => { $('#' + btn.dataset.close).hidden = true; });
     });
 
+    $('#btn-theme').addEventListener('click', () => {
+        applyTheme(state.settings.theme === 'warm' ? 'dark' : 'warm');
+        saveSettings(state.settings);
+    });
+
     $('#btn-sound').addEventListener('click', () => {
         state.settings.sound = !state.settings.sound;
         saveSettings(state.settings);
@@ -527,6 +553,7 @@ bindUI();
 bindKeyboard();
 refreshMenuRecords();
 updateSoundButton();
+applyTheme(state.settings.theme);
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     window.addEventListener('load', () => {
@@ -544,5 +571,6 @@ window.__cubefill = {
     absoluteCellsAt,
     commitPlacement,
     updateGhost,
+    applyTheme,
     keyOf,
 };
