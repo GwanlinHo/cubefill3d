@@ -56,7 +56,8 @@ export class View3D {
         this.cageGroup = new THREE.Group();
         this.piecesGroup = new THREE.Group();
         this.ghostGroup = new THREE.Group();
-        this.scene.add(this.boardGroup, this.cageGroup, this.piecesGroup, this.ghostGroup);
+        this.gizmoGroup = new THREE.Group();   // 旋轉方向箭頭（拿著積木時顯示）
+        this.scene.add(this.boardGroup, this.cageGroup, this.piecesGroup, this.ghostGroup, this.gizmoGroup);
 
         this.raycaster = new THREE.Raycaster();
         this.groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -108,6 +109,7 @@ export class View3D {
         this.clearGroup(this.cageGroup);
         this.clearGroup(this.piecesGroup);
         this.clearGhost();
+        this.clearRotGizmo();
 
         const xs = puzzle.footprint.map((c) => c[0]);
         const ys = puzzle.footprint.map((c) => c[1]);
@@ -199,16 +201,68 @@ export class View3D {
         }
     }
 
-    /** 顯示幽靈預覽：合法為綠、非法為紅 */
-    setGhost(cells, valid) {
+    /** 顯示幽靈預覽：合法為綠、非法為紅；給 overrideColor 時用該色（中央預覽用積木本色，不判定合法） */
+    setGhost(cells, valid, overrideColor, opacity) {
         this.clearGhost();
-        const color = valid ? 0x54d98c : 0xe0574a;
-        const obj = this.buildPieceObject(cells, color, { transparent: true, opacity: 0.45 });
+        const color = overrideColor !== undefined ? overrideColor : (valid ? 0x54d98c : 0xe0574a);
+        const obj = this.buildPieceObject(cells, color, { transparent: true, opacity: opacity === undefined ? 0.45 : opacity });
         this.ghostGroup.add(obj);
     }
 
     clearGhost() {
         this.clearGroup(this.ghostGroup);
+    }
+
+    /**
+     * 顯示旋轉方向箭頭：三個彩色環，各自對應一顆旋轉鈕，
+     * 平面垂直於該鈕實際旋轉的世界軸，讓小朋友不必懂 X/Y/Z 也看得懂。
+     *   x 鈕 -> 繞世界 X（環在 Y-Z 面，紅）
+     *   y 鈕 -> 繞世界 Z（環在 X-Y 面，綠）
+     *   z 鈕 -> 繞世界 Y（環在 X-Z 水平面，藍）
+     * 顏色與畫面上的旋轉按鈕一致。
+     */
+    setRotGizmo(cells) {
+        this.clearRotGizmo();
+        if (!cells || !cells.length) return;
+        const center = new THREE.Vector3();
+        const pts = cells.map((c) => this.worldOf(c));
+        pts.forEach((p) => center.add(p));
+        center.multiplyScalar(1 / pts.length);
+        let rad = 0;
+        pts.forEach((p) => { rad = Math.max(rad, p.distanceTo(center)); });
+        const R = rad + 0.75;
+        const tube = 0.04;
+        const arc = Math.PI * 0.7;   // 短弧(約126度)彎箭頭,不搶眼
+        const defs = [
+            { color: 0xff5a52, plane: 'y' },   // x 鈕：torus 預設在 XY 面，rotateY 移到 Y-Z 面
+            { color: 0x37c86a, plane: null },  // y 鈕：留在 X-Y 面
+            { color: 0x4a90e2, plane: 'x' },   // z 鈕：rotateX 移到 X-Z 水平面
+        ];
+        for (const d of defs) {
+            // 半透明、細環，且不關 depthTest：繞到積木後方會被擋住，融入場景不搶眼
+            const mat = new THREE.MeshBasicMaterial({ color: d.color, transparent: true, opacity: 0.35 });
+            const ring = new THREE.Mesh(new THREE.TorusGeometry(R, tube, 10, 40, arc), mat);
+            const head = new THREE.Mesh(new THREE.ConeGeometry(tube * 4, tube * 10, 12), mat);
+            // 箭頭放在弧線末端、朝切線方向（僅表示「這是旋轉」，不代表固定的順逆方向）
+            head.position.set(R * Math.cos(arc), R * Math.sin(arc), 0);
+            head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-Math.sin(arc), Math.cos(arc), 0));
+            const holder = new THREE.Group();
+            holder.add(ring, head);
+            if (d.plane === 'x') holder.rotateX(Math.PI / 2);
+            else if (d.plane === 'y') holder.rotateY(Math.PI / 2);
+            holder.position.copy(center);
+            this.gizmoGroup.add(holder);
+        }
+    }
+
+    clearRotGizmo() {
+        this.gizmoGroup.traverse((o) => {
+            if (o.isMesh) {
+                if (o.geometry && !o.geometry.__shared) o.geometry.dispose();
+                if (o.material && o.material.dispose && !o.material.__shared) o.material.dispose();
+            }
+        });
+        while (this.gizmoGroup.children.length) this.gizmoGroup.remove(this.gizmoGroup.children[0]);
     }
 
     /** 螢幕座標轉為 NDC 並設定射線 */

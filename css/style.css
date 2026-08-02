@@ -255,6 +255,15 @@ body {
 
 .rot-btn:active, .layer-btn:active { transform: scale(0.96); }
 
+/* 旋轉鈕：顏色與 3D 場景的旋轉箭頭一致，小朋友靠顏色對照即可 */
+.rot-ic { font-size: 15px; margin-right: 3px; line-height: 1; vertical-align: -1px; }
+.rot-btn[data-axis="x"] { border-color: #ff5a52; }
+.rot-btn[data-axis="y"] { border-color: #37c86a; }
+.rot-btn[data-axis="z"] { border-color: #4a90e2; }
+.rot-btn[data-axis="x"] .rot-ic { color: #ff5a52; }
+.rot-btn[data-axis="y"] .rot-ic { color: #37c86a; }
+.rot-btn[data-axis="z"] .rot-ic { color: #4a90e2; }
+
 .toast {
     position: absolute;
     left: 50%;

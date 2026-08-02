@@ -201,10 +201,28 @@ function onTrayClick(pieceId) {
 function selectPiece(pieceId) {
     state.heldPieceId = pieceId;
     state.heldCells = normalize(state.puzzle.pieces[pieceId].cells);
-    state.ghostCells = null;
-    state.view.clearGhost();
+    // 一選取就在底板中央顯示預覽與旋轉箭頭，讓「拿著積木時」就看得到怎麼轉
+    showCenterPreview();
     sound.select();
     refreshTray();
+}
+
+/** 把手上的積木預覽（含旋轉箭頭）放到底板中央；之後移到別處放置時箭頭會跟著走 */
+function showCenterPreview() {
+    if (!state.heldCells) return;
+    let mx = 0, my = 0;
+    for (const c of state.heldCells) { mx = Math.max(mx, c[0]); my = Math.max(my, c[1]); }
+    const tx = Math.round(state.view.offX - mx / 2);
+    const ty = Math.round(state.view.offY - my / 2);
+    const cells = absoluteCellsAt(tx, ty);
+    if (!cells) return;
+    const check = state.gs.canPlace(state.heldPieceId, cells);
+    state.ghostCells = cells;
+    state.ghostValid = check.ok;
+    state.ghostReason = check.reason;
+    // 中央預覽用積木本色（中性）且較實，避免一選取就看到紅色誤以為出錯；移到盤面定位時才判定綠/紅
+    state.view.setGhost(cells, check.ok, state.puzzle.pieces[state.heldPieceId].color, 0.9);
+    state.view.setRotGizmo(cells);
 }
 
 function clearSelection() {
@@ -212,6 +230,7 @@ function clearSelection() {
     state.heldCells = null;
     state.ghostCells = null;
     state.view.clearGhost();
+    state.view.clearRotGizmo();
     refreshTray();
 }
 
@@ -241,6 +260,7 @@ function updateGhost(clientX, clientY) {
     state.ghostValid = check.ok;
     state.ghostReason = check.reason;
     state.view.setGhost(cells, check.ok);
+    state.view.setRotGizmo(cells);
 }
 
 function commitPlacement() {
@@ -328,7 +348,9 @@ function bindCanvasEvents(view) {
         if (state.heldPieceId !== null) {
             // 按在盤面上才進入放置；按在背景則拖曳轉視角
             if (isNearBoard(e.clientX, e.clientY)) {
+                // 先當作可能要放置；若接著拖曳超過門檻，改為轉視角（tap 放置 / drag 轉視角）
                 state.dragMode = 'place';
+                state.placeStart = { x: e.clientX, y: e.clientY };
                 updateGhost(e.clientX, e.clientY);
             } else {
                 state.dragMode = 'orbit';
@@ -388,6 +410,13 @@ function bindCanvasEvents(view) {
         }
 
         if (state.dragMode === 'place') {
+            // 拖曳超過門檻視為轉視角（不放置），還原中央預覽避免 ghost 卡在半途
+            if (state.placeStart && Math.hypot(e.clientX - state.placeStart.x, e.clientY - state.placeStart.y) > TAP_MOVE_PX) {
+                state.dragMode = 'orbit';
+                state.lastPointer = { x: e.clientX, y: e.clientY };
+                showCenterPreview();
+                return;
+            }
             updateGhost(e.clientX, e.clientY);
             return;
         }
@@ -468,7 +497,7 @@ function rotateHeld(axis) {
     state.heldCells = rotateAxis(state.heldCells, axis, 2);
     sound.rotate();
     refreshTray();
-    // 旋轉後即時更新預覽
+    // 旋轉後即時更新預覽（含箭頭）
     if (state.ghostCells) {
         const base = state.ghostCells;
         let minX = Infinity, minY = Infinity;
@@ -480,7 +509,10 @@ function rotateHeld(axis) {
             state.ghostValid = check.ok;
             state.ghostReason = check.reason;
             state.view.setGhost(cells, check.ok);
+            state.view.setRotGizmo(cells);
         }
+    } else {
+        showCenterPreview();
     }
 }
 
