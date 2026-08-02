@@ -355,6 +355,23 @@ body {
 
 .overlay[hidden] { display: none; }
 
+/* 過關對話框：不遮住完成的作品，讓玩家欣賞（畫布仍可轉視角），卡片靠下方 */
+#overlay-win {
+    background: transparent;
+    align-items: flex-end;
+    padding-bottom: max(84px, calc(env(safe-area-inset-bottom) + 84px));
+    pointer-events: none;
+}
+#overlay-win .dialog {
+    pointer-events: auto;
+    max-width: 340px;
+    padding: 16px 20px;
+    box-shadow: 0 10px 44px rgba(0, 0, 0, 0.5);
+}
+#overlay-win .dialog h2 { margin-bottom: 8px; }
+#overlay-win .win-sub { margin-bottom: 12px; }
+#overlay-win .dialog-actions { margin-top: 12px; }
+
 .dialog {
     background: var(--panel);
     border: 1px solid var(--line);

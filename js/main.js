@@ -348,9 +348,8 @@ function bindCanvasEvents(view) {
         if (state.heldPieceId !== null) {
             // 按在盤面上才進入放置；按在背景則拖曳轉視角
             if (isNearBoard(e.clientX, e.clientY)) {
-                // 先當作可能要放置；若接著拖曳超過門檻，改為轉視角（tap 放置 / drag 轉視角）
+                // 單指按在盤面：拖曳可移動積木、放開即放置（轉視角改用雙指/拖曳背景/右鍵）
                 state.dragMode = 'place';
-                state.placeStart = { x: e.clientX, y: e.clientY };
                 updateGhost(e.clientX, e.clientY);
             } else {
                 state.dragMode = 'orbit';
@@ -410,13 +409,6 @@ function bindCanvasEvents(view) {
         }
 
         if (state.dragMode === 'place') {
-            // 拖曳超過門檻視為轉視角（不放置），還原中央預覽避免 ghost 卡在半途
-            if (state.placeStart && Math.hypot(e.clientX - state.placeStart.x, e.clientY - state.placeStart.y) > TAP_MOVE_PX) {
-                state.dragMode = 'orbit';
-                state.lastPointer = { x: e.clientX, y: e.clientY };
-                showCenterPreview();
-                return;
-            }
             updateGhost(e.clientX, e.clientY);
             return;
         }

@@ -1,5 +1,5 @@
 // service-worker.js - 預先快取所有靜態資源，離線亦可完整遊玩
-const CACHE = 'cubefill3d-v9';
+const CACHE = 'cubefill3d-v10';
 
 const ASSETS = [
     './',
